@@ -1,0 +1,244 @@
+@font-face {
+  font-family: "Geist";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("@fontsource-variable/geist/files/geist-latin-wght-normal.woff2") format("woff2-variations");
+}
+
+:root {
+  /* Fonts (Section A: Zero monospace, Geist + Noto CJK + Instrument Serif) */
+  --font-ui: "Geist", "Geist Variable", "Noto Sans JP", "Noto Sans KR", "Noto Sans SC", "Noto Sans Arabic", system-ui, sans-serif;
+  --font-caption: "Instrument Serif", "Noto Serif JP", serif;
+
+  /* Shelf Page Palette (cleaner, cooler white matching Video 2) */
+  --bg-shelf-top: #F2F2EF;
+  --bg-shelf-bottom: #E5E5E0;
+  --ink: #111111;
+  --muted: #767672;
+  --accent: #E5484D;
+  --hairline: rgba(17, 17, 17, 0.08);
+  --hairline-strong: rgba(17, 17, 17, 0.16);
+
+  /* Dynamic Detail Page Tokens (updated per selected cover's dominant hue) */
+  --detail-hue: 165;
+  --detail-bg: hsl(165, 25%, 91%);
+  --detail-title: hsl(165, 32%, 15%);
+  --detail-btn: hsl(165, 35%, 30%);
+  --detail-ghost: hsla(165, 30%, 80%, 0.4);
+
+  /* Motion & Easing */
+  --ease-move: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-move: 0.9s;
+  --dur-crossfade: 0.35s;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  min-height: 100%;
+  background: linear-gradient(180deg, var(--bg-shelf-top) 0%, var(--bg-shelf-bottom) 100%);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-weight: 400;
+  font-size: 15px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Small UI labels: Geist 500, 10.5–11px, uppercase, letter-spacing 0.14em, tabular-nums */
+.ui-label,
+.mono-label {
+  font-family: var(--font-ui);
+  font-weight: 500;
+  font-size: 11px;
+  line-height: 1.2;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-label-sm,
+.mono-tiny {
+  font-family: var(--font-ui);
+  font-weight: 500;
+  font-size: 10.5px;
+  line-height: 1.2;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Detail-page title: Geist 600, letter-spacing -0.04em, clamp(64px, 8.6vw, 150px), line-height 0.95, max two lines */
+.display-title {
+  font-family: var(--font-ui);
+  font-weight: 600;
+  font-size: clamp(64px, 8.6vw, 150px);
+  letter-spacing: -0.04em;
+  line-height: 0.95;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.caption-italic {
+  font-family: var(--font-caption);
+  font-style: italic;
+}
+
+.hairline-h {
+  height: 1px;
+  background: var(--hairline);
+}
+
+.hairline-v {
+  width: 1px;
+  background: var(--hairline);
+}
+
+/* Shelf Arrow Buttons (40px desktop, 48px <= 900px) */
+.shelf-arrow-btn {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--hairline-strong);
+  background: transparent;
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.28s var(--ease-move), color 0.28s var(--ease-move), border-color 0.28s var(--ease-move);
+  outline: none;
+  flex-shrink: 0;
+}
+
+.shelf-arrow-btn::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: 50%;
+  border: 1px solid var(--ink);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.shelf-arrow-btn:hover,
+.shelf-arrow-btn:focus-visible {
+  background-color: var(--ink);
+  color: #FFFFFF;
+  border-color: var(--ink);
+}
+
+.shelf-arrow-btn:hover::after {
+  animation: arrowRingPulse 0.65s var(--ease-move) 1 forwards;
+}
+
+.shelf-arrow-btn:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+@keyframes arrowRingPulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.45;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+/* Black rounded tooltip pill on spine hover */
+.spine-tooltip-pill {
+  position: fixed;
+  z-index: 80;
+  pointer-events: none;
+  background-color: #111111;
+  color: #FFFFFF;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-family: var(--font-ui);
+  font-weight: 500;
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  font-variant-numeric: tabular-nums;
+  text-transform: uppercase;
+  white-space: nowrap;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transform: translate(14px, -50%);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+}
+
+/* Overlapping Text Transition (0.35s blur + 6px vertical shift) */
+.overlap-text-outgoing {
+  animation: overlapOut 0.35s var(--ease-move) forwards;
+}
+
+.overlap-text-incoming {
+  animation: overlapIn 0.35s var(--ease-move) forwards;
+}
+
+@keyframes overlapOut {
+  0% {
+    opacity: 1;
+    transform: translateY(0px);
+    filter: blur(0px);
+  }
+  45% {
+    opacity: 0.72;
+    transform: translateY(-4px);
+    filter: blur(2.2px);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-6px);
+    filter: blur(5px);
+  }
+}
+
+@keyframes overlapIn {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+    filter: blur(5px);
+  }
+  45% {
+    opacity: 0.78;
+    transform: translateY(3px);
+    filter: blur(1.8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0px);
+    filter: blur(0px);
+  }
+}
+
+/* Section C: hide the native cursor on desktop only when the custom cursor is mounted */
+@media (hover: hover) and (pointer: fine) {
+  html.has-custom-cursor,
+  html.has-custom-cursor * {
+    cursor: none !important;
+  }
+}
+
+@media (max-width: 900px) {
+  .shelf-arrow-btn {
+    width: 48px;
+    height: 48px;
+  }
+}
