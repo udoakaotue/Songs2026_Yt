@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import { config } from "../src/config";
-import type { Release, ReleaseOverride } from "../src/types/release";
-import overridesData from "../src/data/overrides.json";
+import { config } from "./_config.js";
+import overrides from "./_overrides.js";
+import type { Release, ReleaseOverride } from "../src/types/release.js";
 
 const MONTHS_SHORT = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 const MONTHS_FULL = [
@@ -133,16 +133,7 @@ function buildBlurb(description: string, addedDate: Date, overrideBlurb?: string
 }
 
 function loadOverrides(): Record<string, ReleaseOverride> {
-  try {
-    const filePath = path.resolve(process.cwd(), "src/data/overrides.json");
-    if (fs.existsSync(filePath)) {
-      const raw = fs.readFileSync(filePath, "utf-8");
-      return JSON.parse(raw);
-    }
-  } catch (err) {
-    console.warn("Could not read overrides.json from disk, falling back to bundled import:", err);
-  }
-  return (overridesData as Record<string, ReleaseOverride>) || {};
+  return (overrides as Record<string, ReleaseOverride>) || {};
 }
 
 export async function fetchPlaylistReleases(env: Record<string, string | undefined>): Promise<Release[]> {
