@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Lenis from "lenis";
-import { config } from "../../config";
+import { config, getRankTier } from "../../config";
 import type { Release } from "../../types/release";
 import { computeDetailTokensFromHex } from "../../utils/coverAnalysis";
 import {
@@ -71,6 +71,11 @@ function getDefaultCaption(
 ): string {
   if (release.caption && release.caption.trim()) {
     return release.caption.trim();
+  }
+  const rank = release.rank || selectedIndex + 1;
+  const totalCount = release.total || Math.max(1, total);
+  if (config.timeline === "rank") {
+    return `Number ${rank} of ${totalCount} in my ${config.playlistName}.`;
   }
   const dateLabel = formatShortAdded(release.addedAt, release.addedLabel);
   return `Added to ${config.tagline.toLowerCase()} on ${dateLabel}. Song ${
@@ -396,11 +401,14 @@ export default function DetailPage({
 
   if (!release) return null;
 
+  const isRankMode = config.timeline === "rank";
+  const rank = release.rank || selectedIndex + 1;
+  const totalCount = release.total || Math.max(1, releases.length);
+  const rankTier = getRankTier(rank);
+
   const eyebrowCategory =
     release.genre || MONTHS_SHORT[release.month] || "MAR";
-  const ghostNumber =
-    release.code.split("-")[1] ||
-    String(selectedIndex + 1).padStart(3, "0");
+  const ghostNumber = String(rank).padStart(3, "0");
   const captionText = getDefaultCaption(release, selectedIndex, releases.length);
   const titleWords = release.title.split(" ");
   const midWord = Math.max(1, Math.ceil(titleWords.length / 2));
@@ -598,7 +606,7 @@ export default function DetailPage({
                     width: "6px",
                     height: "6px",
                     borderRadius: "50%",
-                    backgroundColor: detailTokens.detailBtn,
+                    backgroundColor: isRankMode ? rankTier.color : detailTokens.detailBtn,
                     display: "inline-block",
                   }}
                 />
@@ -606,7 +614,9 @@ export default function DetailPage({
                   className="mono-label"
                   style={{ color: "var(--muted)" }}
                 >
-                  {eyebrowCategory} · 2026
+                  {isRankMode
+                    ? `RANK #${rank} · ${config.tagline}`
+                    : `${eyebrowCategory} · 2026`}
                 </span>
               </div>
 
@@ -709,8 +719,17 @@ export default function DetailPage({
                   opacity: 1,
                 }}
               >
-                {release.tracks.length} TRACKS &nbsp;/&nbsp; {totalMinutes} MIN &nbsp;/&nbsp; BLACK DISC &nbsp;·&nbsp;{" "}
-                {formatPillDate(release.addedAt, release.addedLabel)}
+                {isRankMode ? (
+                  <>
+                    RANK {String(rank).padStart(2, "0")} OF {totalCount} &nbsp;/&nbsp;{" "}
+                    {formatDuration(release.durationSec)} &nbsp;/&nbsp; {rankTier.label}
+                  </>
+                ) : (
+                  <>
+                    {release.tracks.length} TRACKS &nbsp;/&nbsp; {totalMinutes} MIN &nbsp;/&nbsp; BLACK DISC &nbsp;·&nbsp;{" "}
+                    {formatPillDate(release.addedAt, release.addedLabel)}
+                  </>
+                )}
               </div>
 
               {/* 5. Short Editorial Blurb (Part 2d & Part 3: static on detail page) */}
@@ -738,9 +757,18 @@ export default function DetailPage({
                   ref={(el) => {
                     if (detailDomRefs) detailDomRefs.current.trackHairline = el;
                   }}
-                  className="hairline-h"
                   style={{ opacity: 0 }}
-                />
+                >
+                  {isRankMode && (
+                    <div
+                      className="mono-tiny"
+                      style={{ color: "var(--muted)", marginBottom: "8px" }}
+                    >
+                      NEXT IN THE RANKING
+                    </div>
+                  )}
+                  <div className="hairline-h" />
+                </div>
 
                 {release.tracks.map((tr, idx) => {
                   const isRowHovered = hoveredTrackIdx === idx;
@@ -749,7 +777,7 @@ export default function DetailPage({
 
                   return (
                     <div
-                      key={`${release.id}-track-${tr.n}`}
+                      key={`${release.code}-${release.id}-track-${idx}`}
                       ref={(el) => {
                         trackRowRefs.current[idx] = el;
                         if (detailDomRefs) {
@@ -805,7 +833,7 @@ export default function DetailPage({
                       <span
                         className="mono-label"
                         style={{
-                          width: "32px",
+                          width: "36px",
                           flexShrink: 0,
                           color:
                             isRowHovered || (isCurrentRow && isPlaying)
@@ -1192,7 +1220,7 @@ export default function DetailPage({
                 />
                 <div style={{ minWidth: 0 }}>
                   <div className="mono-tiny" style={{ color: "var(--muted)", marginBottom: "4px" }}>
-                    NEXT ON THE SHELF · {nextRelease.code}
+                    {isRankMode ? "NEXT IN THE RANKING" : "NEXT ON THE SHELF"} · {nextRelease.code}
                   </div>
                   <div
                     style={{

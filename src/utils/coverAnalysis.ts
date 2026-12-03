@@ -1,3 +1,5 @@
+import { config } from "../config";
+
 export interface CoverAnalysisResult {
   spineColor: string;
   labelColor: string;
@@ -9,7 +11,10 @@ export interface CoverAnalysisResult {
   croppedSquareUrl?: string;
 }
 
-const STORAGE_PREFIX = "iwashere_cover_color_v2_";
+const STORAGE_VERSION = "v3";
+function getStorageKey(videoId: string): string {
+  return `iwashere_cover_color_${STORAGE_VERSION}_${config.activePlaylist}_${videoId}`;
+}
 
 function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
   r /= 255;
@@ -77,7 +82,7 @@ export async function analyzeAndCropCover(
   // Check localStorage cache first for color metadata
   let cachedColors: { spineColor: string; labelColor: string } | null = null;
   try {
-    const raw = localStorage.getItem(STORAGE_PREFIX + videoId);
+    const raw = localStorage.getItem(getStorageKey(videoId));
     if (raw) {
       cachedColors = JSON.parse(raw);
     }
@@ -210,7 +215,7 @@ export async function analyzeAndCropCover(
 
           try {
             localStorage.setItem(
-              STORAGE_PREFIX + videoId,
+              getStorageKey(videoId),
               JSON.stringify({ spineColor, labelColor })
             );
           } catch {

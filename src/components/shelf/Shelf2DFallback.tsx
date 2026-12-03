@@ -52,7 +52,7 @@ export default function Shelf2DFallback({
 
           return (
             <button
-              key={item.id}
+              key={`${item.code}-${item.id}-${idx}`}
               type="button"
               onClick={() => {
                 if (isSelected) {

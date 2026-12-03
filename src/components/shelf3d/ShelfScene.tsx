@@ -596,7 +596,7 @@ function RecordBoxItem({
       }),
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [release.id]);
+  }, [release.id, release.code]);
 
   useEffect(() => {
     materials[1].map = spineTex;
@@ -1171,19 +1171,6 @@ export default function ShelfScene({
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
-
-  // Sync external selectedIndex changes (e.g. timeline click, tracklist click)
-  useEffect(() => {
-    if (total === 0) return;
-    const curRound = Math.round(targetRef.current);
-    const curMod = ((curRound % total) + total) % total;
-    if (curMod !== selectedIndex) {
-      const delta = wrapOffset(selectedIndex - curMod, total);
-      arrowModeRef.current = true;
-      lastInputTimeRef.current = performance.now();
-      targetRef.current = curRound + delta;
-    }
-  }, [selectedIndex, total]);
 
   // Expose continuous carousel controller to App.tsx (no wheel debounce!)
   useEffect(() => {

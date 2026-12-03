@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { config } from "./_config.js";
+import { config, getRankTier } from "./_config.js";
 import overrides from "./_overrides.js";
 import type { Release, ReleaseOverride } from "../src/types/release.js";
 
@@ -22,9 +22,41 @@ const DEFAULT_LABEL_PALETTE = [
   "#181818", "#A3D9C9", "#181818", "#F2B89A"
 ];
 
-let cachedData: { timestamp: number; playlistId: string; sort: string; releases: Release[] } | null = null;
+const CACHE_VERSION = 3;
 const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
-const DISK_CACHE_PATH = path.resolve(process.cwd(), "node_modules/.cache/iwashere_playlist_cache.json");
+
+interface CachedPlaylistEntry {
+  cacheVersion: number;
+  cacheKey: string;
+  timestamp: number;
+  playlistId: string;
+  sort: string;
+  codePrefix: string;
+  timeline: string;
+  releases: Release[];
+}
+
+const memoryCache = new Map<string, CachedPlaylistEntry>();
+
+function getDiskCachePath(playlistId: string, sort: string, codePrefix: string, timeline: string): string {
+  const safeId = playlistId.replace(/[^a-zA-Z0-9_-]/g, "_");
+  return path.resolve(
+    process.cwd(),
+    `node_modules/.cache/iwashere_playlist_cache_v${CACHE_VERSION}_${safeId}_${sort}_${codePrefix}_${timeline}.json`
+  );
+}
+
+class PlaylistApiError extends Error {
+  httpStatus: number;
+  playlistId: string;
+
+  constructor(message: string, httpStatus: number, playlistId: string) {
+    super(message);
+    this.name = "PlaylistApiError";
+    this.httpStatus = httpStatus;
+    this.playlistId = playlistId;
+  }
+}
 
 async function fetchWithRetry(url: string, retries = 3): Promise<Response> {
   let lastErr: any;
@@ -104,13 +136,28 @@ function cleanTitleAndArtist(rawTitle: string, rawChannel: string): { title: str
   };
 }
 
-function buildBlurb(description: string, addedDate: Date, overrideBlurb?: string): string {
+function buildBlurb(
+  description: string,
+  addedDate: Date,
+  rank: number,
+  total: number,
+  playlistName: string,
+  timelineMode: "rank" | "calendar",
+  overrideBlurb?: string
+): string {
   if (overrideBlurb && overrideBlurb.trim()) {
     return overrideBlurb.trim();
   }
-  const day = addedDate.getUTCDate();
-  const monthFull = MONTHS_FULL[addedDate.getUTCMonth()];
-  const fallback = `Added to songs of 2026 on ${day} ${monthFull}.`;
+
+  let fallback: string;
+  if (timelineMode === "rank") {
+    const tier = getRankTier(rank);
+    fallback = `Ranked #${rank} of ${total} in ${playlistName} · ${tier.label}.`;
+  } else {
+    const day = addedDate.getUTCDate();
+    const monthFull = MONTHS_FULL[addedDate.getUTCMonth()];
+    fallback = `Added to ${playlistName} on ${day} ${monthFull}.`;
+  }
 
   if (!description) return fallback;
 
@@ -136,20 +183,37 @@ function loadOverrides(): Record<string, ReleaseOverride> {
   return (overrides as Record<string, ReleaseOverride>) || {};
 }
 
-export async function fetchPlaylistReleases(env: Record<string, string | undefined>): Promise<Release[]> {
-  const apiKey = env.YT_API_KEY || process.env.YT_API_KEY;
-  const playlistId = env.YT_PLAYLIST_ID || process.env.YT_PLAYLIST_ID || config.playlistId;
+export function resolvePlaylistId(env: Record<string, string | undefined>): string {
+  const active = config.playlist;
+  const envId = (env.YT_PLAYLIST_ID ?? process.env.YT_PLAYLIST_ID ?? "").trim();
+  return envId || active.id;
+}
+
+export async function fetchPlaylistReleases(
+  env: Record<string, string | undefined>
+): Promise<{ playlistId: string; releases: Release[] }> {
+  const active = config.playlist;
+  const apiKey = (env.YT_API_KEY ?? process.env.YT_API_KEY ?? "").trim();
+  const playlistId = resolvePlaylistId(env);
 
   if (!apiKey) {
-    throw new Error("Missing YT_API_KEY in environment (.env.local)");
+    throw new PlaylistApiError("Missing YT_API_KEY in environment (.env.local)", 500, playlistId);
   }
 
   const overrides = loadOverrides();
   const now = Date.now();
-  if (!cachedData) {
+  const cacheKey = `v${CACHE_VERSION}:${playlistId}:${active.sort}:${active.codePrefix}:${active.timeline}`;
+  const diskCachePath = getDiskCachePath(playlistId, active.sort, active.codePrefix, active.timeline);
+
+  let cachedEntry = memoryCache.get(cacheKey) || null;
+  if (!cachedEntry) {
     try {
-      if (fs.existsSync(DISK_CACHE_PATH)) {
-        cachedData = JSON.parse(fs.readFileSync(DISK_CACHE_PATH, "utf-8"));
+      if (fs.existsSync(diskCachePath)) {
+        const parsed = JSON.parse(fs.readFileSync(diskCachePath, "utf-8")) as CachedPlaylistEntry;
+        if (parsed && parsed.cacheKey === cacheKey && parsed.cacheVersion === CACHE_VERSION) {
+          cachedEntry = parsed;
+          memoryCache.set(cacheKey, parsed);
+        }
       }
     } catch {
       // ignore disk cache read errors
@@ -157,15 +221,17 @@ export async function fetchPlaylistReleases(env: Record<string, string | undefin
   }
 
   if (
-    cachedData &&
-    cachedData.playlistId === playlistId &&
-    cachedData.sort === config.sort &&
-    now - cachedData.timestamp < CACHE_TTL_MS
+    cachedEntry &&
+    cachedEntry.cacheKey === cacheKey &&
+    now - cachedEntry.timestamp < CACHE_TTL_MS
   ) {
-    return applyOverridesToReleases(cachedData.releases, overrides);
+    return {
+      playlistId,
+      releases: applyOverridesToReleases(cachedEntry.releases, overrides),
+    };
   }
 
-  // 1. Fetch all playlistItems pages
+  // 1. Fetch all playlistItems pages (preserving exact YouTube order and duplicate songs)
   interface RawPlaylistItem {
     videoId: string;
     title: string;
@@ -191,7 +257,11 @@ export async function fetchPlaylistReleases(env: Record<string, string | undefin
     const res = await fetchWithRetry(url.toString());
     if (!res.ok) {
       const errBody = await res.text();
-      throw new Error(`YouTube playlistItems.list failed (${res.status}): ${errBody}`);
+      throw new PlaylistApiError(
+        `YouTube playlistItems.list failed (${res.status}) for playlist ${playlistId}: ${errBody}`,
+        res.status,
+        playlistId
+      );
     }
 
     const data = (await res.json()) as any;
@@ -223,7 +293,7 @@ export async function fetchPlaylistReleases(env: Record<string, string | undefin
     pageToken = data.nextPageToken || "";
   } while (pageToken);
 
-  // 2. Call videos.list in batches of 50 for duration and embeddable
+  // 2. Call videos.list in batches of 50 unique videoIds for duration and embeddable
   const videoDetailsMap = new Map<
     string,
     {
@@ -235,8 +305,9 @@ export async function fetchPlaylistReleases(env: Record<string, string | undefin
     }
   >();
 
-  for (let i = 0; i < rawItems.length; i += 50) {
-    const batchIds = rawItems.slice(i, i + 50).map((it) => it.videoId);
+  const uniqueVideoIds = Array.from(new Set(rawItems.map((it) => it.videoId)));
+  for (let i = 0; i < uniqueVideoIds.length; i += 50) {
+    const batchIds = uniqueVideoIds.slice(i, i + 50);
     const url = new URL("https://www.googleapis.com/youtube/v3/videos");
     url.searchParams.set("part", "snippet,contentDetails,status");
     url.searchParams.set("id", batchIds.join(","));
@@ -245,7 +316,11 @@ export async function fetchPlaylistReleases(env: Record<string, string | undefin
     const res = await fetchWithRetry(url.toString());
     if (!res.ok) {
       const errBody = await res.text();
-      throw new Error(`YouTube videos.list failed (${res.status}): ${errBody}`);
+      throw new PlaylistApiError(
+        `YouTube videos.list failed (${res.status}) for playlist ${playlistId}: ${errBody}`,
+        res.status,
+        playlistId
+      );
     }
 
     const data = (await res.json()) as any;
@@ -260,14 +335,17 @@ export async function fetchPlaylistReleases(env: Record<string, string | undefin
     }
   }
 
-  // 3. Sort by addedAt ascending when config.sort === "added"
+  // 3. Sort by addedAt ascending only when active.sort === "added".
+  // When active.sort === "playlist", keep YouTube's order as the ranking.
   const sortedItems = [...rawItems];
-  if (config.sort === "added") {
+  if (active.sort === "added") {
     sortedItems.sort((a, b) => new Date(a.addedAt).getTime() - new Date(b.addedAt).getTime());
   }
 
-  // 4. Construct preliminary Release objects
+  // 4. Construct preliminary Release objects (rank = position + 1, total = count)
+  const total = sortedItems.length;
   const prelim = sortedItems.map((item, idx) => {
+    const rank = idx + 1;
     const vDetail = videoDetailsMap.get(item.videoId);
     const ovr = overrides[item.videoId] || {};
     const channelRaw = item.channelTitle || vDetail?.channelTitle || "";
@@ -276,7 +354,7 @@ export async function fetchPlaylistReleases(env: Record<string, string | undefin
     const addedDate = new Date(item.addedAt);
     const day = String(addedDate.getUTCDate()).padStart(2, "0");
     const monthIdx = addedDate.getUTCMonth();
-    const addedLabel = `${ parseInt(day, 10) } ${MONTHS_SHORT[monthIdx]}`;
+    const addedLabel = `${parseInt(day, 10)} ${MONTHS_SHORT[monthIdx]}`;
 
     const thumbs = vDetail?.thumbnails || item.thumbnails || {};
     const bestThumb =
@@ -288,15 +366,17 @@ export async function fetchPlaylistReleases(env: Record<string, string | undefin
       thumbs.default?.url ||
       `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`;
 
-    const code = `${config.codePrefix}-${String(idx + 1).padStart(3, "0")}`;
+    const code = `${active.codePrefix}-${String(rank).padStart(3, "0")}`;
     const desc = vDetail?.description || item.description || "";
-    const blurb = buildBlurb(desc, addedDate, ovr.blurb);
+    const blurb = buildBlurb(desc, addedDate, rank, total, active.name, active.timeline, ovr.blurb);
 
     const spineColor = DEFAULT_SPINE_PALETTE[idx % DEFAULT_SPINE_PALETTE.length];
     const labelColor = DEFAULT_LABEL_PALETTE[idx % DEFAULT_LABEL_PALETTE.length];
 
     return {
       id: item.videoId,
+      rank,
+      total,
       code,
       title,
       artist,
@@ -315,15 +395,14 @@ export async function fetchPlaylistReleases(env: Record<string, string | undefin
     };
   });
 
-  // 5. Populate tracks: selected song first (n: 1), then next 4 on the shelf (wrapping)
-  const total = prelim.length;
+  // 5. Populate tracks: selected song first, then next 4 on the shelf/ranking (wrapping)
   const releases: Release[] = prelim.map((rel, idx) => {
     const count = Math.min(5, Math.max(1, total));
     const tracks: { n: number; title: string; durationSec: number }[] = [];
     for (let k = 0; k < count; k++) {
       const target = prelim[(idx + k) % total];
       tracks.push({
-        n: k + 1,
+        n: active.timeline === "rank" ? target.rank : k + 1,
         title: target.title,
         durationSec: target.durationSec,
       });
@@ -334,38 +413,62 @@ export async function fetchPlaylistReleases(env: Record<string, string | undefin
     };
   });
 
-  cachedData = {
+  const entry: CachedPlaylistEntry = {
+    cacheVersion: CACHE_VERSION,
+    cacheKey,
     timestamp: now,
     playlistId,
-    sort: config.sort,
+    sort: active.sort,
+    codePrefix: active.codePrefix,
+    timeline: active.timeline,
     releases,
   };
+  memoryCache.set(cacheKey, entry);
 
   try {
-    fs.mkdirSync(path.dirname(DISK_CACHE_PATH), { recursive: true });
-    fs.writeFileSync(DISK_CACHE_PATH, JSON.stringify(cachedData), "utf-8");
+    fs.mkdirSync(path.dirname(diskCachePath), { recursive: true });
+    fs.writeFileSync(diskCachePath, JSON.stringify(entry), "utf-8");
   } catch {
     // ignore disk cache write errors
   }
 
-  return applyOverridesToReleases(releases, overrides);
+  return {
+    playlistId,
+    releases: applyOverridesToReleases(releases, overrides),
+  };
 }
 
 // Vercel Serverless Function handler
 export default async function handler(req: any, res: any) {
+  const env = process.env as Record<string, string | undefined>;
+  const resolvedId = resolvePlaylistId(env);
+  res.setHeader("X-Playlist-Id", resolvedId);
+
   try {
-    const releases = await fetchPlaylistReleases(process.env as Record<string, string | undefined>);
+    const { playlistId, releases } = await fetchPlaylistReleases(env);
+    res.setHeader("X-Playlist-Id", playlistId);
     res.setHeader("Cache-Control", "public, max-age=600, s-maxage=600, stale-while-revalidate=60");
     res.setHeader("Content-Type", "application/json");
     res.statusCode = 200;
     res.end(JSON.stringify(releases));
   } catch (err: any) {
-    console.error("[/api/playlist] Error:", err);
-    res.statusCode = 500;
+    const status =
+      typeof err?.httpStatus === "number" && err.httpStatus >= 400 && err.httpStatus < 600
+        ? err.httpStatus
+        : 500;
+    const errPlaylistId = err?.playlistId || resolvedId;
+    console.error(
+      `[/api/playlist] Error (status=${status}, playlistId=${errPlaylistId}):`,
+      err?.message || err
+    );
+    res.statusCode = status;
+    res.setHeader("X-Playlist-Id", errPlaylistId);
     res.setHeader("Content-Type", "application/json");
     res.end(
       JSON.stringify({
         error: true,
+        httpStatus: status,
+        playlistId: errPlaylistId,
         message: err?.message || "Failed to fetch YouTube playlist",
       })
     );

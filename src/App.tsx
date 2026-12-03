@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import gsap from "gsap";
-import { config } from "./config";
+import { config, getRankTier } from "./config";
 import type { Release } from "./types/release";
 import {
   analyzeAndCropCover,
@@ -191,16 +191,16 @@ export default function App() {
 
   const onCarouselFrame = useCallback(
     (activeRealIndex: number, frac: number) => {
-      if (activeRealIndex !== lastLiveIndexRef.current) {
-        lastLiveIndexRef.current = activeRealIndex;
-        setSelectedIndex(activeRealIndex);
-      }
       if (
         pickAnimRef.current.tlTime > 0.001 ||
         isTransitioningRef.current ||
         isDetailOpenRef.current
       ) {
         return;
+      }
+      if (activeRealIndex !== lastLiveIndexRef.current) {
+        lastLiveIndexRef.current = activeRealIndex;
+        setSelectedIndex(activeRealIndex);
       }
       // Section E: Continuous info & header text blur (0 -> 6px) and vertical shift (0 -> 8px)
       const t = Math.min(1, frac * 2); // 0 at center, 1 at 0.5
@@ -255,19 +255,58 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const isRecap = config.timeline === "rank";
+    const title = isRecap
+      ? `${config.brand} — ${config.playlistName}`
+      : `${config.playlistName} — ${config.brand}`;
+    const description = isRecap
+      ? `My ${config.playlistName} as a 3D record shelf. Every song from my most-played list, ranked, playable on the platter.`
+      : `An interactive 3D vinyl record shelf and player archiving the ${config.playlistName}.`;
+
+    document.title = title;
+    const setMeta = (selector: string, content: string) => {
+      const el = document.querySelector<HTMLMetaElement>(selector);
+      if (el) el.setAttribute("content", content);
+    };
+    setMeta('meta[name="description"]', description);
+    setMeta('meta[property="og:title"]', title);
+    setMeta('meta[property="og:description"]', description);
+    setMeta('meta[name="twitter:title"]', title);
+    setMeta('meta[name="twitter:description"]', description);
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
     async function load() {
       setLoading(true);
       setError(null);
       try {
-        const res = await fetch("/api/playlist");
+        const apiUrl = `/api/playlist?playlist=${encodeURIComponent(config.playlistId)}&mode=${encodeURIComponent(config.activePlaylist)}`;
+        const res = await fetch(apiUrl);
+        const headerPlaylistId = res.headers.get("X-Playlist-Id");
         if (!res.ok) {
           const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.message || `API returned HTTP ${res.status}`);
+          const serverPlaylistId = headerPlaylistId || errData.playlistId || config.playlistId;
+          console.error("[IwasHere] /api/playlist error", {
+            status: res.status,
+            playlistId: serverPlaylistId,
+            message: errData.message,
+          });
+          throw new Error(
+            errData.message ||
+              `API returned HTTP ${res.status} (playlistId: ${serverPlaylistId})`
+          );
         }
         const data: Release[] = await res.json();
+        const serverPlaylistId = headerPlaylistId || config.playlistId;
         if (!Array.isArray(data) || data.length === 0) {
-          throw new Error("Playlist returned 0 playable items.");
+          console.error("[IwasHere] /api/playlist returned empty list", {
+            status: res.status,
+            playlistId: serverPlaylistId,
+          });
+          throw new Error(
+            `Playlist returned 0 playable items (HTTP ${res.status}, playlistId: ${serverPlaylistId}).`
+          );
         }
         if (cancelled) return;
         setReleases(data);
@@ -1099,6 +1138,7 @@ export default function App() {
       syncPickDomState();
     };
     (window as any).__IWASHERE_SELECT_INDEX__ = (idx: number) => {
+      carouselRef.current?.jumpToIndex(idx);
       setSelectedIndex(idx);
     };
     return () => {
@@ -1119,13 +1159,16 @@ export default function App() {
         const len = currentList.length;
         if (len === 0) return currentList;
         setSelectedIndex((prev) => {
+          let nextIdx = (((prev + direction) % len) + len) % len;
           for (let step = 1; step <= len; step++) {
             const candidate = (((prev + direction * step) % len) + len) % len;
             if (currentList[candidate]?.embeddable !== false) {
-              return candidate;
+              nextIdx = candidate;
+              break;
             }
           }
-          return (((prev + direction) % len) + len) % len;
+          carouselRef.current?.jumpToIndex(nextIdx);
+          return nextIdx;
         });
         return currentList;
       });
@@ -1152,6 +1195,7 @@ export default function App() {
       if (len <= 1) return 0;
       let next = Math.floor(Math.random() * len);
       if (next === prev) next = (prev + 1) % len;
+      carouselRef.current?.jumpToIndex(next);
       return next;
     });
     setIsPlaying(true);
@@ -1164,10 +1208,15 @@ export default function App() {
       setSelectedIndex((prev) => {
         let next = Math.floor(Math.random() * len);
         if (next === prev) next = (prev + 1) % len;
+        carouselRef.current?.jumpToIndex(next);
         return next;
       });
     } else {
-      setSelectedIndex((prev) => (prev + 1) % len);
+      setSelectedIndex((prev) => {
+        const next = (prev + 1) % len;
+        carouselRef.current?.jumpToIndex(next);
+        return next;
+      });
     }
     setIsPlaying(true);
   }, [radioMode]);
@@ -1250,13 +1299,35 @@ export default function App() {
     [isDetailOpen, isTransitioning]
   );
 
+  const isRankMode = config.timeline === "rank";
   const selectedRelease = releases[selectedIndex] || releases[0];
+  const selectedRank = selectedRelease?.rank ?? selectedIndex + 1;
+  const selectedTotal = selectedRelease?.total ?? releases.length;
+  const selectedTier = getRankTier(selectedRank);
+
   const eyebrowCategory = selectedRelease
-    ? selectedRelease.genre || MONTHS_SHORT[selectedRelease.month] || "SEP"
+    ? isRankMode
+      ? selectedTier.label
+      : selectedRelease.genre || MONTHS_SHORT[selectedRelease.month] || "SEP"
     : "";
   const eyebrowDotColor = selectedRelease
-    ? getEyebrowDotColor(selectedRelease, selectedIndex)
+    ? isRankMode
+      ? selectedTier.color
+      : getEyebrowDotColor(selectedRelease, selectedIndex)
     : "var(--accent)";
+  const artistSubline = selectedRelease
+    ? isRankMode
+      ? `${selectedRelease.artist} · #${selectedRank} of ${selectedTotal}`
+      : `${selectedRelease.artist} · added ${formatAddedNice(
+          selectedRelease.addedAt,
+          selectedRelease.addedLabel
+        )}`
+    : "";
+
+  const handleTimelineSelect = useCallback((idx: number) => {
+    carouselRef.current?.jumpToIndex(idx);
+    setSelectedIndex(idx);
+  }, []);
 
   const detailTokens = selectedRelease
     ? computeDetailTokensFromHex(selectedRelease.spineColor)
@@ -1738,7 +1809,7 @@ export default function App() {
                   />
                 </div>
 
-                {/* Artist · added 14 Mar in 14px muted */}
+                {/* Artist · #k of N (rank mode) or Artist · added 14 Mar (calendar mode) in 14px muted */}
                 <div
                   style={{
                     fontSize: "14px",
@@ -1749,10 +1820,7 @@ export default function App() {
                   }}
                 >
                   <OverlappingText
-                    text={`${selectedRelease.artist} · added ${formatAddedNice(
-                      selectedRelease.addedAt,
-                      selectedRelease.addedLabel
-                    )}`}
+                    text={artistSubline}
                     style={{ maxWidth: "460px" }}
                   />
                 </div>
@@ -1781,13 +1849,13 @@ export default function App() {
           </div>
         )}
 
-        {/* 2026 Calendar Timeline Ruler (Section 5) */}
+        {/* Timeline Ruler (Rank Ruler or 2026 Calendar Timeline) */}
         {!loading && !error && releases.length > 0 && (
           <div ref={timelineWrapRef} style={{ willChange: "transform, opacity" }}>
             <Timeline2026
               releases={releases}
               selectedIndex={selectedIndex}
-              onSelectIndex={setSelectedIndex}
+              onSelectIndex={handleTimelineSelect}
               isPlaying={isPlaying}
               playProgress={playProgress}
             />
@@ -1866,6 +1934,7 @@ export default function App() {
           isPlaying={isPlaying}
           onTogglePlay={() => setIsPlaying((prev) => !prev)}
           onSelectIndexWithCrossfade={(newIdx) => {
+            carouselRef.current?.jumpToIndex(newIdx);
             setSelectedIndex(newIdx);
             setIsPlaying(true);
           }}
@@ -1907,8 +1976,12 @@ export default function App() {
           radioMode={radioMode}
           onPlayStateChange={setIsPlaying}
           onEnded={handleTrackEnded}
-          onPrev={() => stepToNextPlayable(-1)}
-          onNext={() => stepToNextPlayable(1)}
+          onPrev={() => {
+            if (isPlaying) stepToNextPlayable(-1);
+          }}
+          onNext={() => {
+            if (isPlaying) stepToNextPlayable(1);
+          }}
           onProgress={(cur, dur) => {
             const effDur = dur || selectedRelease.durationSec || 200;
             setPlayProgress(Math.max(0, Math.min(1, cur / Math.max(1, effDur))));

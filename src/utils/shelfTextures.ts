@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { config } from "../config";
+import { config, getRankTier } from "../config";
 import type { Release } from "../types/release";
 
 const spineTextureCache = new Map<string, THREE.CanvasTexture>();
@@ -142,13 +142,18 @@ function truncateText(
   return clipped + "…";
 }
 
+function getReleaseTextureKey(release: Release): string {
+  return `${config.activePlaylist}_${release.code}_${release.id}`;
+}
+
 /**
  * Generates or updates in-place the vertical spine canvas texture for a record box.
  */
 export function getSpineTexture(release: Release): THREE.CanvasTexture {
   void ensureCanvasFontsReady();
-  const colorSignature = `${release.spineColor}_${release.title}_${release.embeddable}_${fontEpoch}`;
-  let tex = spineTextureCache.get(release.id);
+  const cacheKey = getReleaseTextureKey(release);
+  const colorSignature = `${config.activePlaylist}_${release.code}_${release.spineColor}_${release.title}_${release.embeddable}_${fontEpoch}`;
+  let tex = spineTextureCache.get(cacheKey);
 
   if (tex && (tex as any).__sig === colorSignature) {
     return tex;
@@ -265,7 +270,7 @@ export function getSpineTexture(release: Release): THREE.CanvasTexture {
     tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
-    spineTextureCache.set(release.id, tex);
+    spineTextureCache.set(cacheKey, tex);
   }
   (tex as any).__release = release;
   (tex as any).__sig = colorSignature;
@@ -278,8 +283,9 @@ export function getSpineTexture(release: Release): THREE.CanvasTexture {
  */
 export function getBackCoverTexture(release: Release): THREE.CanvasTexture {
   void ensureCanvasFontsReady();
-  const sig = `${release.spineColor}_${fontEpoch}`;
-  let tex = backTextureCache.get(release.id);
+  const cacheKey = getReleaseTextureKey(release);
+  const sig = `${config.activePlaylist}_${release.code}_${release.spineColor}_${fontEpoch}`;
+  let tex = backTextureCache.get(cacheKey);
   if (tex && (tex as any).__sig === sig) {
     return tex;
   }
@@ -316,7 +322,9 @@ export function getBackCoverTexture(release: Release): THREE.CanvasTexture {
   ctx.font = `500 24px ${CANVAS_FONT_STACK}`;
   ctx.textAlign = "left";
   ctx.textBaseline = "top";
-  ctx.fillText(`${release.code} · TRACKLIST / ALSO ON THE SHELF`, pad, pad);
+  const tracklistLabel =
+    config.timeline === "rank" ? "NEXT IN THE RANKING" : "ALSO ON THE SHELF";
+  ctx.fillText(`${release.code} · TRACKLIST / ${tracklistLabel}`, pad, pad);
 
   ctx.fillStyle = "rgba(17, 17, 17, 0.16)";
   ctx.fillRect(pad, pad + 42, colW, 2);
@@ -353,11 +361,11 @@ export function getBackCoverTexture(release: Release): THREE.CanvasTexture {
 
   ctx.fillStyle = "#555550";
   ctx.font = `500 21px ${CANVAS_FONT_STACK}`;
-  ctx.fillText(
-    `ADDED ${release.addedLabel} 2026 · ${release.artist.toUpperCase()}`,
-    pad,
-    pad + 482
-  );
+  const metaFooter =
+    config.timeline === "rank"
+      ? `RANK #${release.rank || 1} OF ${release.total || 1} · ${getRankTier(release.rank || 1).label} · ${release.artist.toUpperCase()}`
+      : `ADDED ${release.addedLabel} 2026 · ${release.artist.toUpperCase()}`;
+  ctx.fillText(truncateText(ctx, metaFooter, colW), pad, pad + 482);
 
   const bottomY = size - 88;
   ctx.beginPath();
@@ -419,7 +427,7 @@ export function getBackCoverTexture(release: Release): THREE.CanvasTexture {
     tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
-    backTextureCache.set(release.id, tex);
+    backTextureCache.set(cacheKey, tex);
   }
   (tex as any).__release = release;
   (tex as any).__sig = sig;
@@ -437,7 +445,7 @@ export function getFrontCoverTexture(
 ): THREE.CanvasTexture {
   void ensureCanvasFontsReady();
   const resolution = lowRes ? 128 : 512;
-  const cacheKey = `${release.id}_${resolution}`;
+  const cacheKey = `${getReleaseTextureKey(release)}_${resolution}`;
 
   const drawCoverLayout = (
     canvas: HTMLCanvasElement,
@@ -621,8 +629,9 @@ export function getFrontCoverTexture(
  */
 export function getVinylTexture(release: Release): THREE.CanvasTexture {
   void ensureCanvasFontsReady();
-  const sig = `${release.labelColor}_${release.title}_${fontEpoch}`;
-  let tex = vinylTextureCache.get(release.id);
+  const cacheKey = getReleaseTextureKey(release);
+  const sig = `${config.activePlaylist}_${release.code}_${release.labelColor}_${release.title}_${fontEpoch}`;
+  let tex = vinylTextureCache.get(cacheKey);
   if (tex && (tex as any).__sig === sig) {
     return tex;
   }
@@ -794,7 +803,7 @@ export function getVinylTexture(release: Release): THREE.CanvasTexture {
     tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
-    vinylTextureCache.set(release.id, tex);
+    vinylTextureCache.set(cacheKey, tex);
   }
   (tex as any).__release = release;
   (tex as any).__sig = sig;
@@ -808,14 +817,15 @@ export function getVinylTexture(release: Release): THREE.CanvasTexture {
  * Prints (Geist 600/500, uppercase, tracking 0.14em, dark ink):
  * - Song title on an arc along the label's outer ring;
  * - "ARTIST · 2026" on an arc on the opposite side;
- * - Code (e.g. S26-021) and "SIDE A" as small straight or arc text;
+ * - Code (e.g. R26-021) and "SIDE A" as small straight or arc text;
  * - Two concentric hairline circles at 40% and 65% of the label radius;
  * - Centre hole about 30% of the label radius.
  */
 export function getLabelTexture(release: Release): THREE.CanvasTexture {
   void ensureCanvasFontsReady();
-  const sig = `lbl2048_${release.labelColor}_${release.title}_${release.artist}_${release.code}_${fontEpoch}`;
-  let tex = labelTextureCache.get(release.id);
+  const cacheKey = getReleaseTextureKey(release);
+  const sig = `lbl2048_${config.activePlaylist}_${release.labelColor}_${release.title}_${release.artist}_${release.code}_${fontEpoch}`;
+  let tex = labelTextureCache.get(cacheKey);
   if (tex && (tex as any).__sig === sig) {
     return tex;
   }
@@ -1061,7 +1071,7 @@ export function getLabelTexture(release: Release): THREE.CanvasTexture {
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
     tex.anisotropy = 16;
-    labelTextureCache.set(release.id, tex);
+    labelTextureCache.set(cacheKey, tex);
   }
   (tex as any).__release = release;
   (tex as any).__sig = sig;
