@@ -485,6 +485,7 @@ export default function DetailPage({
 
           {/* Top Bar (Left Back Pill: 2.25–2.50, Right Brand —— Code: 2.45–2.80) */}
           <header
+            className="detail-topbar"
             style={{
               position: "sticky",
               top: 0,
@@ -534,7 +535,7 @@ export default function DetailPage({
               ref={(el) => {
                 if (detailDomRefs) detailDomRefs.current.topRight = el;
               }}
-              className="mono-label"
+              className="mono-label detail-topbar-meta"
               style={{
                 display: "inline-flex",
                 alignItems: "center",
@@ -547,6 +548,7 @@ export default function DetailPage({
               <span>{config.brand.toUpperCase()}</span>
               <span
                 aria-hidden="true"
+                className="detail-topbar-divider"
                 style={{
                   width: "28px",
                   height: "1px",
@@ -662,6 +664,7 @@ export default function DetailPage({
                 }}
               >
                 <span
+                  className="detail-title-line"
                   style={{
                     display: "block",
                     overflow: "hidden",
@@ -686,6 +689,7 @@ export default function DetailPage({
 
                 {titleLine2 && (
                   <span
+                    className="detail-title-line"
                     style={{
                       display: "block",
                       overflow: "hidden",
@@ -890,6 +894,7 @@ export default function DetailPage({
                 }}
               >
                 <div
+                  className="detail-action-col"
                   style={{
                     display: "flex",
                     flexDirection: "column",
@@ -1268,6 +1273,27 @@ export default function DetailPage({
         }
 
         @media (max-width: 900px) {
+          .detail-topbar {
+            padding: 16px 16px 14px !important;
+            gap: 10px !important;
+          }
+          .detail-back-pill {
+            padding: 8px 12px !important;
+            font-size: 9.5px !important;
+            letter-spacing: 0.1em !important;
+            white-space: nowrap !important;
+            flex-shrink: 0 !important;
+          }
+          .detail-topbar-meta {
+            gap: 8px !important;
+            font-size: 9.5px !important;
+            letter-spacing: 0.1em !important;
+            white-space: nowrap !important;
+            flex-shrink: 0 !important;
+          }
+          .detail-topbar-divider {
+            width: 14px !important;
+          }
           .detail-main-grid {
             flex-direction: column-reverse !important;
             align-items: center !important;
@@ -1277,7 +1303,7 @@ export default function DetailPage({
             top: 0 !important;
             width: 100% !important;
             height: auto !important;
-            padding: 16px 24px 48px !important;
+            padding: 16px 20px 36px !important;
             justify-content: flex-start !important;
           }
           .detail-right-stage > div {
@@ -1287,22 +1313,42 @@ export default function DetailPage({
           .detail-left-col {
             width: 100% !important;
             margin-left: 0 !important;
-            padding: 8px 24px 110px !important;
+            padding: 8px 20px 110px !important;
           }
           .detail-bottom-action-row {
             flex-direction: column !important;
+          }
+          .detail-action-col {
+            width: 100% !important;
+            max-width: 368px !important;
           }
           .detail-player-slot {
             margin-top: 12px !important;
           }
           .detail-huge-title {
             width: 100% !important;
-            font-size: clamp(40px, 10vw, 56px) !important;
+            max-width: 100% !important;
+            font-size: clamp(30px, 8.8vw, 52px) !important;
+            display: block !important;
+            overflow: visible !important;
+          }
+          .detail-title-line {
+            white-space: normal !important;
+            text-overflow: clip !important;
+            overflow-wrap: break-word !important;
           }
           .detail-ghost-number {
             font-size: 160px !important;
             right: -0.06em !important;
             bottom: -18px !important;
+          }
+        }
+        @media (max-width: 430px) {
+          .detail-topbar-divider {
+            display: none !important;
+          }
+          .detail-topbar-meta {
+            gap: 6px !important;
           }
         }
       `}</style>

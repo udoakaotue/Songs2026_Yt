@@ -1526,26 +1526,12 @@ export default function App() {
           </div>
         )}
 
-        {/* Right: Releases, Artists, Radio at 13px + asymmetric two-line hamburger */}
+        {/* Right: Radio control (dead Releases, Artists, and Menu controls removed) */}
         <div style={{ display: "flex", alignItems: "center", gap: "24px" }}>
           <nav
             className="header-nav-links"
             style={{ display: "flex", alignItems: "center", gap: "20px", fontSize: "13px" }}
           >
-            <a
-              href="#releases"
-              onClick={(e) => e.preventDefault()}
-              style={{ color: "var(--ink)", textDecoration: "none", fontWeight: 500 }}
-            >
-              Releases
-            </a>
-            <a
-              href="#artists"
-              onClick={(e) => e.preventDefault()}
-              style={{ color: "var(--muted)", textDecoration: "none" }}
-            >
-              Artists
-            </a>
             <a
               href="#radio"
               onClick={(e) => {
@@ -1561,37 +1547,6 @@ export default function App() {
               Radio
             </a>
           </nav>
-
-          <button
-            aria-label="Menu"
-            style={{
-              background: "transparent",
-              border: "none",
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "flex-end",
-              gap: "5px",
-              cursor: "pointer",
-              padding: "4px",
-            }}
-          >
-            <span
-              style={{
-                width: "20px",
-                height: "1.5px",
-                backgroundColor: "var(--ink)",
-                display: "block",
-              }}
-            />
-            <span
-              style={{
-                width: "13px",
-                height: "1.5px",
-                backgroundColor: "var(--ink)",
-                display: "block",
-              }}
-            />
-          </button>
         </div>
       </header>
 

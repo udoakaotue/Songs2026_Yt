@@ -72,7 +72,7 @@ export const config = {
   hidePlayer: false,
   coverOverlayText: false,
   socialLinks: {
-    instagram: "https://instagram.com",
-    bandcamp: "https://bandcamp.com",
+    instagram: "",
+    bandcamp: "",
   },
 };
